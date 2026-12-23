@@ -1,0 +1,28 @@
+{
+  "FileVersion": 3,
+  "Version": 0,
+  "VersionName": "0.3.1",
+  "SemVersion": "0.3.1",
+  "GameVersion": "523335 || 588266",
+  "FriendlyName": "货物电磁弹射系统",
+  "Description": "Launch field cubes to chosen receivers or let a channel refill their stock targets. Ejection mode permanently discards any packed cargo. Single player.",
+  "Category": "Modding",
+  "CreatedBy": "FieldWorks",
+  "CanContainContent": true,
+  "EnabledByDefault": true,
+  "Installed": false,
+  "Plugins": [
+    {
+      "Name": "SML",
+      "Enabled": true,
+      "SemVersion": ">=3.12.1"
+    }
+  ],
+  "Modules": [
+    {
+      "Name": "FieldWorks",
+      "Type": "Runtime",
+      "LoadingPhase": "Default"
+    }
+  ]
+}
