@@ -14,6 +14,9 @@ bool UFWNetwork::DoesSupportWorldType(EWorldType::Type Type)const
 }
 void UFWNetwork::Join(AFWTerminal* T)
 {
+    if(!T->HasAuthority()){
+        Members.AddUnique(TWeakObjectPtr<AFWTerminal>(T));MarkRoutesDirty();return;
+    }
     auto InUse=[&](int32 Id){
         for(auto W:Members)if(auto* Peer=W.Get();Peer && Peer!=T && Peer->Type==T->Type && Peer->StationNumber==Id)return true;
         return false;
@@ -327,16 +330,19 @@ void UFWNetwork::Step(double Dt)
 }
 void UFWNetwork::Tick(float Delta)
 {
-    if(Members.IsEmpty() || Delta<=0.f || !GetWorld() || GetWorld()->GetNetMode()==NM_Client)return;
+    if(Members.IsEmpty() || Delta<=0.f || !GetWorld())return;
+    const bool Client=GetWorld()->GetNetMode()==NM_Client;
     if(Delay>0.){Delay-=Delta;return;}
     if(Members.RemoveAll([](const auto& T){return !T.IsValid();}))MarkRoutesDirty();
     if(Members.IsEmpty())return;
-    Recount();
     Clock+=Delta;
-    for(auto W:Members)if(auto* T=W.Get()){FScopeLock Guard(&T->Lock);T->RateClock+=Delta;}
-    // Fixed steps keep launch events aligned to the two-second shelf spacing even under variable frame rates.
-    Integrator+=FMath::Min(2.,double(Delta));
-    while(Integrator+1.e-9>=1./60.){ Step(1./60.);Integrator-=1./60.; }
+    if(!Client){
+        Recount();
+        for(auto W:Members)if(auto* T=W.Get()){FScopeLock Guard(&T->Lock);T->RateClock+=Delta;}
+        // Fixed steps keep launch events aligned to the two-second shelf spacing even under variable frame rates.
+        Integrator+=FMath::Min(2.,double(Delta));
+        while(Integrator+1.e-9>=1./60.){ Step(1./60.);Integrator-=1./60.; }
+    }
     PrimeDelay-=Delta;VisualDelay-=Delta;
     const bool Check=PrimeDelay<=0.;
     if(Check){PrimeDelay=.5;Priority=(Priority+1)%Members.Num();}
@@ -344,7 +350,11 @@ void UFWNetwork::Tick(float Delta)
     if(auto* PC=GetWorld()->GetFirstPlayerController())PC->GetPlayerViewPoint(Eye,Look);
     for(auto Entry:Members)if(auto* T=Entry.Get())
     {
-        if(Check || T->bPrime)T->Prime();
+        if(Client)T->AdvanceView(Delta);
+        else{
+            if(Check || T->bPrime)T->Prime();
+            T->PublishView();
+        }
         const bool Close=FVector::DistSquared(Eye,T->GetActorLocation())<FMath::Square(15500.);
         if(Close || (T->Launcher() && !T->Loads.IsEmpty()) || VisualDelay<=0.)T->RefreshArt(Clock,Close,Eye);
     }

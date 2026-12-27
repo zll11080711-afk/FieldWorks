@@ -7,11 +7,8 @@
     void Transfer(const FTransfer& D)
     {
         auto* T=Station.Get();if(!T || D.Source.Get()!=T || !D.Item || !Pilot.IsValid())return;
-        auto* Bag=Pilot->GetInventory();
-        bool Ok=D.FromBag?T->LoadFromPlayer(Bag,D.Item):T->MoveToPlayer(Bag,D.Item,D.Pack,D.Slot);
-        if(Ok)Notice(D.FromBag?FWT("已从背包装入一包。","Cube loaded from inventory."):FWT("已取回到背包。","Moved to inventory."),1.8);
-        else Notice(D.FromBag?FWT("请检查背包和炮台的剩余空间。","Check your inventory and the free slots."):
-            FWT("背包已满，或货物已离开原位。","Inventory full or cargo already moved."));
+        const auto Command=D.FromBag?EFWOrder::Load:D.Pack?EFWOrder::TakeCube:EFWOrder::TakeStock;
+        T->Request(Pilot.Get(),Command,D.Slot,D.Item);
         Selected=FTransfer();NextBook=0.;Refresh();
     }
     void PickCargo(const FTransfer& D,bool Quick)

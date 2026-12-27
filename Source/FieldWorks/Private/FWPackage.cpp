@@ -17,7 +17,7 @@ UFWPackage::UFWPackage()
     mForm=EResourceForm::RF_SOLID;
     mStackSize=EStackSize::SS_ONE;
     mEnergyValue=0;
-    mCanBeDiscarded=false;
+    mCanBeDiscarded=false; // Unknown/unbound classes remain protected until Prepare resolves their contents.
 }
 UFWPackage* UFWPackage::Lookup(FWItem Type){ return ByMaterial.FindRef(Type.Get()); }
 UFWPackage* UFWPackage::FromPack(FWItem Type){ return ByPackage.FindRef(Type.Get()); }
@@ -36,16 +36,24 @@ void UFWPackage::Prepare()
         const auto Form=GetForm(Source);
         D->bPipe=Form==EResourceForm::RF_LIQUID || Form==EResourceForm::RF_GAS;
         if(!D->bPipe && Form!=EResourceForm::RF_SOLID)return;
+        KeepDescriptorAsset(Source);
         // Native descriptors are created without a cooked Blueprint's PostLoad.
         D->UpdateCachedStackSize();
         D->Material=Source;
+        // A cube is a single stack in the normal inventory. Respect the material's
+        // disposal policy, including protected waste. This also covers pre-existing cubes.
+        D->mCanBeDiscarded=UFGItemDescriptor::CanBeDiscarded(Source);
         D->mConveyorMesh=Mesh;
         D->mRadioactiveDecay=GetRadioactiveDecay(Source)*float(D->bPipe?25:50);
         D->mSmallIcon=GetSmallIcon(Source);
         D->mPersistentBigIcon=GetBigIcon(Source);
+        KeepDescriptorAsset(D->mSmallIcon.Get());
+        KeepDescriptorAsset(D->mPersistentBigIcon.Get());
         const FString Units=D->bPipe?TEXT("25 m³"):TEXT("×50");
         D->mDisplayName=FText::FromString(FieldWorks::Language(TEXT("力场包 · "),TEXT("Field cube · "))+GetItemName(Source).ToString()+TEXT("  ")+Units);
-        D->mDescription=FieldWorks::Translate(TEXT("用传送带装入双联货运电磁炮。接收站自动解包。"),TEXT("Feed this cube into a twin cargo launcher by belt. The receiver unpacks it automatically."));
+        D->mDescription=D->mCanBeDiscarded?
+            FieldWorks::Translate(TEXT("用传送带送入货运电磁炮，接收站会自动解包。丢进背包垃圾桶会销毁整包货物。"),TEXT("Belt this cube into a launcher. The receiver unpacks it. Moving it to the inventory trash destroys the entire cargo.")):
+            FieldWorks::Translate(TEXT("内含不可丢弃的物料。送往接收站解包，或在炮台切换至抛射模式永久销毁。"),TEXT("Protected cargo cannot go in the trash. Deliver it to a receiver or eject it permanently at a launcher."));
         ByPackage.Add(Packet,D);
         ByMaterial.Add(Source,D);
         Catalogue.Add(D);

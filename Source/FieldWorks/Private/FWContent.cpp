@@ -79,6 +79,8 @@ void FWRegister()
     auto* Recipe=FWAnchor();
     auto* Template=LoadClass<UFGItemDescriptor>(nullptr,TEXT("/Game/FactoryGame/Buildable/Factory/DroneStation/Desc_DroneStation.Desc_DroneStation_C"));
     if(!Template || !Recipe){UE_LOG(LogTemp,Error,TEXT("[FieldWorks] Missing drone port references"));return;}
+    FieldWorks::KeepDescriptorAsset(Template);
+    FieldWorks::KeepDescriptorAsset(Recipe);
     GetMutableDefault<UFWDescSolidPacker>()->Setup(AFWSolidPacker::StaticClass(),Template);
     GetMutableDefault<UFWRecipeSolidPacker>()->Setup(UFWDescSolidPacker::StaticClass(),Recipe,2,4,6,20);
     GetMutableDefault<UFWDescFluidPacker>()->Setup(AFWFluidPacker::StaticClass(),Template);

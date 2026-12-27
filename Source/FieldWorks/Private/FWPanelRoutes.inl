@@ -6,14 +6,14 @@
           +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Fixed(85,37,SAssignNew(ChannelField,SEditableTextBox).Tag(TEXT("FWChannel"))
               .Style(EditStyle()).Text(Txt(FString::FromInt(T->Channel))).Font(Font(15,true))
               .Justification(ETextJustify::Center).SelectAllTextWhenFocused(true).ClearKeyboardFocusOnCommit(true)
-              .OnTextCommitted_Lambda([this](const FText& Value,ETextCommit::Type Why){
-            auto* U=Station.Get();if(!U || !ChannelField)return;
+              .OnTextCommitted_Lambda([this,Expected=Station,FromMap=bMap](const FText& Value,ETextCommit::Type Why){
+            auto* U=Station.Get();if(!U || !ChannelField||Expected!=Station||FromMap!=bMap)return;
             FString Digits=Value.ToString().TrimStartAndEnd();
             bool Valid=!Digits.IsEmpty() && Digits.Len()<=4;
             for(TCHAR C:Digits)if(C<TEXT('0') || C>TEXT('9'))Valid=false;
-            if(Why!=ETextCommit::OnCleared)
+            if(Why!=ETextCommit::OnCleared&&(!bMap||Why==ETextCommit::OnEnter))
             {
-                if(Valid)U->SetNetwork(U->bNetworked,FCString::Atoi(*Digits));
+                if(Valid)Configure(EFWOrder::Channel,FCString::Atoi(*Digits));
                 else Notice(FWT("请输入 0 至 9999 的频道号。","Enter a channel from 0 to 9999."));
             }
             if(ChannelField)ChannelField->SetText(Txt(FString::FromInt(U->Channel)));
@@ -106,7 +106,7 @@
             Body->AddSlot().AutoHeight().Padding(0,0,0,10)[High(35,SNew(SHorizontalBox)
                +SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[PageInfo.ToSharedRef()]
                +SHorizontalBox::Slot().AutoWidth()[Fixed(151,35,Help(KeyLabel(T->bPairs?FWT("成对派送","Paired"):FWT("逐包轮转","Round robin"),
-                  Symbol::Return,[this]{if(auto* S=Station.Get()){S->ChangePairMode();Rebuild();}},KeyTone::Low,12,Light),
+                  Symbol::Return,[this]{if(auto* S=Station.Get()){Configure(EFWOrder::Pair,!S->bPairs);Rebuild();}},KeyTone::Low,12,Light),
                    FWT("切换逐包轮转和同站成对派送。单包不等第二包。","Alternate per cube or send a pair to one station. One cube never waits for a partner.")))])];
         }
         if(!bFlights)
@@ -249,9 +249,7 @@
                           +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(Flag,13,Light)]),Marked?Orange:White)];
                 return Help(Press(Contents,[this,Ref]{
                     auto* S=Station.Get();auto* Node=Ref.Get();if(!S || !Node || Node->GetIsDismantled())return;
-                    {FScopeLock Guard(&S->Lock);
-                     if(!S->Stations.RemoveSingle(Node))S->Stations.Add(Node);
-                     else for(auto& Cur:S->Cursors)if(Cur.Previous==Node)Cur.bPartner=false;}
+                    Configure(EFWOrder::Route,!S->Stations.Contains(Node),nullptr,Node);
                     NextBook=0.;Refresh();
                 },Marked?KeyTone::Check:KeyTone::Low,FMargin(10,4)),Dest.Name+TEXT("   ")+Dist+TEXT("\n")+Info);
             });
@@ -260,15 +258,13 @@
     void ModifyDemand(Kind K,int32 Offset)
     {
         auto* T=Station.Get();if(!T)return;
-        T->SetTarget(K,T->TargetCubes(K)+Offset);NextBook=0.;Refresh();
+        Configure(EFWOrder::Demand,Offset,K);NextBook=0.;Refresh();
     }
     void PickMaterial(Kind K)
     {
         if(auto* T=Station.Get())
         {
-            if(!T->SwitchFilter(K))
-                Notice(FWT("储罐、在途货物或管道中仍有另一种介质。","Another fluid remains in storage, in transit or in a pipe."));
-            else HintUntil=0.;
+            Configure(EFWOrder::Filter,!T->Filters.Contains(K),K);
             NextBook=0.;Refresh();if(Book && Query.IsEmpty())Book->ScrollToStart();
         }
     }

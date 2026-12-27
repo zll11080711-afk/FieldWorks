@@ -1,0 +1,10 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "FGPlayerController.h"
+#include "FGCharacterPlayer.h"
+#include "Buildables/FGBuildableFactory.h"
+#include "FGInventoryComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Hologram/FGFactoryHologram.h"

@@ -1,7 +1,9 @@
 #include "FWTerminal.h"
 #include "FWNetwork.h"
 #include "FWTransfer.h"
+#include "FWAtlas.h"
 #include "FGCharacterPlayer.h"
+#include "FGHealthComponent.h"
 #include "Engine/World.h"
 #include "Engine/GameViewportClient.h"
 #include "GameFramework/PlayerController.h"
@@ -22,9 +24,32 @@ public:
     TWeakObjectPtr<AFWTerminal> Station;
     TWeakObjectPtr<AFGCharacterPlayer> Pilot;
     bool bCursor=false;
+    void Changed(){if(!bMap)bRefreshHeader=true;NextBook=0.;}
+    void DispatchResult(AFWTerminal* Subject,EFWOrder Action,bool Success){
+        if(!bMap||!Subject||Station.Get()!=Subject)return;
+        if(Success)Notice(FWT("设置已保存","Settings saved"),1.35);
+        else if(Action==EFWOrder::Filter)Notice(FWT("请检查材料类型、管道和在途货物。","Check the material type, pipe contents and incoming cargo."));
+        else Notice(FWT("设置未生效，请检查设备状态和操作距离。","Change rejected. Check the device and your distance to the console."));
+        NextBook=Next=0.;
+    }
+    void Result(EFWOrder Action,bool Success){
+        if(bMap)return;
+        if(!Success){
+            if(Action==EFWOrder::Filter)Notice(FWT("储罐、在途货物或管道中仍有另一种介质。","Another fluid remains in storage, in transit or in a pipe."));
+            else if(Action==EFWOrder::Load)Notice(FWT("请检查背包和炮台的剩余空间。","Check your inventory and the free slots."));
+            else if(Action==EFWOrder::TakeCube || Action==EFWOrder::TakeStock)Notice(FWT("背包已满，或货物已离开原位。","Inventory full or cargo already moved."));
+            else Notice(FWT("操作未生效，请检查距离和设备当前状态。","No change. Check your distance and current machine state."));
+        }else{
+            if(Action==EFWOrder::Load)Notice(FWT("已从背包装入一包。","Cube loaded from inventory."),1.8);
+            if(Action==EFWOrder::TakeCube || Action==EFWOrder::TakeStock)Notice(FWT("已取回到背包。","Moved to inventory."),1.8);
+            if(Action==EFWOrder::Drain)Notice(FWT("本机余量已排空。","Local tank drained."));
+            if(Action==EFWOrder::Filter)HintUntil=0.;
+        }
+        NextBook=0.;
+    }
     void Construct(const FArguments& Args)
     {
-        Station=Args._Station;Pilot=Args._Operator;Rebuild();
+        Access=Station=Args._Station;Pilot=Args._Operator;Rebuild();
     }
     bool SupportsKeyboardFocus()const override{return true;}
     FReply OnPreviewKeyDown(const FGeometry& Geo,const FKeyEvent& E)override
@@ -33,6 +58,7 @@ public:
         {
             if(bEdit){bEdit=false;Rebuild();}
             else if(bBag || bFlights){bBag=bFlights=false;Rebuild();}
+            else if(bMap)ExitMap();
             else Close();
             return FReply::Handled();
         }
@@ -41,16 +67,17 @@ public:
     void Tick(const FGeometry& Geo,const double Now,const float Dt)override
     {
         SCompoundWidget::Tick(Geo,Now,Dt);
-        if(!Station.IsValid() || !Pilot.IsValid() || !Pilot->IsLocallyControlled()){Close();return;}
+        if(!Access.IsValid()||Access->GetIsDismantled()||!Pilot.IsValid()||!Pilot->IsLocallyControlled()){Close();return;}
         if(bFocus && NameField)
         {
             bFocus=false;FSlateApplication::Get().SetKeyboardFocus(NameField,EFocusCause::SetDirectly);
         }
-        if(bRefreshHeader){Rebuild();return;}
+        if(bRefreshHeader && !bEdit && !(ChannelField && ChannelField->HasAnyUserFocusOrFocusedDescendants())){Rebuild();return;}
         if(Now>=Next)
         {
-            Next=Now+.15;
-            if(FVector::DistSquared(Pilot->GetActorLocation(),Station->GetActorLocation())>FMath::Square(3800.)){Close();return;}
+            Next=Now+(bMap?.28:.15);
+            if(FVector::DistSquared(Pilot->GetActorLocation(),Access->GetActorLocation())>FMath::Square(3800.) ||
+                (bMap&&(Pilot->IsDrivingVehicle() || !Pilot->GetHealthComponent() || Pilot->GetHealthComponent()->IsDead()))){Close();return;}
             Refresh();
         }
     }
@@ -81,7 +108,14 @@ private:
     TSharedPtr<SLevelBar> Bars[2];
     TArray<FString> RowText;
     TArray<Host> Rows;
-    void Close(){if(auto* T=Station.Get())T->ClosePanel();}
+    void Close(){if(auto* T=Access.Get())T->ClosePanel();}
+    bool Configure(EFWOrder Action,int32 Value=0,Kind Item=nullptr,AFWTerminal* Destination=nullptr,const FString& Name=FString())
+    {
+        auto* T=Station.Get();auto* Origin=Access.Get();
+        if(!T||!Origin||!Pilot.IsValid())return false;
+        return bMap?Origin->SendDispatch(Pilot.Get(),T,Action,Value,Item,Destination,Name):
+                    T->Request(Pilot.Get(),Action,Value,Item,Destination,Name);
+    }
     static FString Heading(const AFWTerminal* T)
     {
         if(T->Launcher())return FWT("物流电磁炮","Cargo Launcher");
@@ -149,17 +183,17 @@ private:
     void Mode(bool Space)
     {
         auto* T=Station.Get();if(!T || !T->Launcher() || T->bDeepSpace==Space)return;
-        if(T->SwitchSpace(Space))Reselect();
+        if(T->Request(Pilot.Get(),EFWOrder::Space,Space))Reselect();
     }
     void Policy(bool Auto)
     {
         auto* T=Station.Get();if(!T || Auto==T->bNetworked)return;
-        T->SetNetwork(Auto,T->Channel);Reselect();
+        if(Configure(EFWOrder::Policy,Auto))Reselect();
     }
     void Pause()
     {
         auto* T=Station.Get();if(!T)return;
-        {FScopeLock Guard(&T->Lock);T->bStop=!T->bStop;T->bLegacyStopped=false;}
+        Configure(EFWOrder::Pause,!T->bStop);
         bEdit=false;PurgeUntil=HintUntil=0.;
         Rebuild();
     }
@@ -171,7 +205,7 @@ private:
         {PurgeUntil=0.;Notice(FWT("仅可排空不足 25 m³ 的尾料，请先等装填和收货完成。","Only an idle remainder below 25 m³ can be drained."));return;}
         if(FPlatformTime::Seconds()<=PurgeUntil && PurgeKind==T->Liquid && T->Litres<=PurgeLitres)
         {
-            PurgeUntil=0.;if(T->DrainRemainder())Notice(FWT("本机余量已排空。","Local tank drained."));
+            PurgeUntil=0.;T->Request(Pilot.Get(),EFWOrder::Drain,PurgeLitres,PurgeKind);
             Refresh();return;
         }
         PurgeKind=T->Liquid;PurgeLitres=T->Litres;PurgeUntil=FPlatformTime::Seconds()+5.;
@@ -191,7 +225,7 @@ private:
               .Text(Txt(T->StationName)).HintText(Txt(FWT("输入站名，回车保存","Enter a name and press Enter")))
               .OnTextCommitted_Lambda([this](const FText& V,ETextCommit::Type Why){
                 if(!bEdit)return;
-                if(auto* S=Station.Get();S && Why!=ETextCommit::OnCleared)S->StationName=V.ToString().TrimStartAndEnd().Left(42);
+                if(auto* S=Station.Get();S && Why!=ETextCommit::OnCleared)S->Request(Pilot.Get(),EFWOrder::Rename,0,nullptr,nullptr,V.ToString().TrimStartAndEnd().Left(42));
                 bEdit=false;
                 if(Why==ETextCommit::OnEnter)Rebuild();
                 else bRefreshHeader=true;
@@ -204,12 +238,14 @@ private:
             const FString Name=T->StationName.IsEmpty()?FString::Printf(TEXT("#%02d"),T->StationNumber):T->StationName;
             auto NameLine=SNew(SHorizontalBox)
                 +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-                  [SNew(SBox).MaxDesiredWidth(560)[Text(Name,20,White,true)]]
+                  [SNew(SBox).MaxDesiredWidth(450)[Text(Name,20,White,true)]]
                 +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(11,0,0,0)[Mark(Symbol::Edit,20,Muted)];
             Top->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4,0,0,0)
                 [Help(High(41,Press(NameLine,Edit,KeyTone::Flat,FMargin(7,0))),FWT("重命名","Rename"))];
             Top->AddSlot().FillWidth(1)[SNullWidget::NullWidget];
         }
+        Top->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,11,0)[Fixed(158,38,TagView(
+            KeyLabel(FWT("全图调度","Dispatch map"),Symbol::Link,[this]{EnterMap();},KeyTone::Check,14,Orange),TEXT("FWDispatch")))];
         Top->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,12,0)[Fixed(100,36,KeyText(PanelChinese()?TEXT("English"):TEXT("中文"),[this]{
             PanelChinese()=!PanelChinese();
             if(GConfig)GConfig->SetBool(TEXT("FieldWorks"),TEXT("ChinesePanel"),PanelChinese(),GGameUserSettingsIni);
@@ -298,6 +334,7 @@ private:
     }
     void Rebuild()
     {
+        if(bMap){BuildInspector();return;}
         auto* T=Station.Get();if(!T)return;
         FScopeLock Guard(&T->Lock);
         bRefreshHeader=false;PrevBadge=FLinearColor::Transparent;
@@ -327,11 +364,24 @@ private:
     #include "FWPanelCargo.inl"
     #include "FWPanelRoutes.inl"
     #include "FWPanelReadings.inl"
+    #include "FWPanelMap.inl"
 };
 #undef FWT
+void AFWTerminal::ReportDispatch(AFWTerminal* Subject,EFWOrder Action,bool bSuccess)
+{
+    if(Panel)Panel->DispatchResult(Subject,Action,bSuccess);
+}
+void AFWTerminal::ReportOrder(EFWOrder Action,bool bSuccess)
+{
+    if(Panel)Panel->Result(Action,bSuccess);
+}
+void AFWTerminal::DirtyPanel()
+{
+    if(Panel)Panel->Changed();
+}
 void AFWTerminal::OpenPanel(AFGCharacterPlayer* Player)
 {
-    if(Panel || !GetWorld() || !Player)return;
+    if(Panel || !GetWorld() || !Player || !Player->IsLocallyControlled() || !FSlateApplication::IsInitialized())return;
     auto* Viewport=GetWorld()->GetGameViewport();auto* PC=Cast<APlayerController>(Player->GetController());
     if(!Viewport || !PC)return;
     SAssignNew(Panel,SFWPanel).Station(this).Operator(Player);

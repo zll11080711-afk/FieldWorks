@@ -4,6 +4,7 @@
 #include "FGInventoryComponent.h"
 #include "FWPackage.h"
 #include "FWPlan.h"
+#include "FWControl.h"
 #include "FWTerminal.generated.h"
 
 class AFWTerminal;
@@ -94,12 +95,64 @@ struct FIELDWORKS_API FFWModelPart
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Core;
     UPROPERTY() TSubclassOf<UFGItemDescriptor> Kind;
 };
+// Separate wire state from SaveGame and factory worker data. The server
+// samples it under Lock, and UE replicates only changes to the properties.
+USTRUCT()
+struct FFWTerminalView
+{
+    GENERATED_BODY()
+    UPROPERTY() FString Name;
+    UPROPERTY() int32 Number=0;
+    UPROPERTY() int32 Channel=0;
+    UPROPERTY() bool bNetworked=false;
+    UPROPERTY() bool bStop=false;
+    UPROPERTY() bool bPairs=false;
+    UPROPERTY() bool bDeepSpace=false;
+    UPROPERTY() bool bLegacyStopped=false;
+    UPROPERTY() bool bRunning=false;
+    UPROPERTY() bool bMoving=false;
+    UPROPERTY() TArray<TObjectPtr<AFWTerminal>> Stations;
+    UPROPERTY() TArray<TSubclassOf<UFGItemDescriptor>> Filters;
+    UPROPERTY() TArray<FFWDemand> Demands;
+    UPROPERTY() TArray<FFWBatch> Bins;
+    UPROPERTY() TArray<int32> FluidCells;
+    UPROPERTY() TArray<TSubclassOf<UFGItemDescriptor>> IncomingAt;
+    UPROPERTY() uint32 AirborneMask=0;
+    UPROPERTY() TArray<TSubclassOf<UFGItemDescriptor>> Ready;
+    UPROPERTY() TArray<FFWManifest> Loads;
+    UPROPERTY() TSubclassOf<UFGItemDescriptor> BlockedCube;
+    UPROPERTY() TSubclassOf<UFGItemDescriptor> Liquid;
+    UPROPERTY() TSubclassOf<UFGItemDescriptor> Sealing;
+    UPROPERTY() int32 Litres=0;
+    UPROPERTY() int64 Uranium=0;
+    UPROPERTY() int64 Plutonium=0;
+    UPROPERTY() int64 Others=0;
+    UPROPERTY() int64 Fluids=0;
+    UPROPERTY() int32 Rate[4]={};
+    UPROPERTY() float SealTime=0.f;
+    UPROPERTY() float LiftClock=0.f;
+    UPROPERTY() float NextFeed=0.f;
+    UPROPERTY() float Bearing=90.f;
+    UPROPERTY() float Elevation=18.f;
+    UPROPERTY() float GunHold=0.f;
+    UPROPERTY() float LeftHold=0.f;
+    UPROPERTY() float RightHold=0.f;
+    UPROPERTY() float OpenLeft=5.f;
+    UPROPERTY() float OpenRight=5.f;
+    UPROPERTY() float SlewTime=0.f;
+    UPROPERTY() float SlewDuration=0.f;
+    UPROPERTY() float StartYaw=0.f;
+    UPROPERTY() float StartPitch=0.f;
+    UPROPERTY() float EndYaw=0.f;
+    UPROPERTY() float EndPitch=0.f;
+};
 UCLASS(Abstract,NotBlueprintable)
 class FIELDWORKS_API AFWTerminal : public AFGBuildableFactory
 {
     GENERATED_BODY()
 public:
     AFWTerminal();
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out)const override;
     void Setup(EFWModel Kind);
     void PrepareModels();
     virtual void PreRegisterAllComponents() override;
@@ -130,6 +183,18 @@ public:
     FWPlan::Aim AimNow()const;
 private:
     friend class UFWNetwork;
+    friend class UFWControl;
+    UPROPERTY(ReplicatedUsing=OnRep_View) FFWTerminalView View;
+    UFUNCTION() void OnRep_View();
+    double NextSample=0.,ElapsedView=0.;
+    void PublishView(bool bForce=false);
+    void AdvanceView(double Dt);
+    bool Request(AFGCharacterPlayer* P,EFWOrder Action,int32 Value=0,FWItem Item=nullptr,AFWTerminal* Destination=nullptr,const FString& Name=FString());
+    bool ExecuteOrder(AFGCharacterPlayer* P,EFWOrder Action,int32 Value,FWItem Item,AFWTerminal* Destination,const FString& Name,AFWTerminal* Desk=nullptr);
+    bool SendDispatch(AFGCharacterPlayer* P,AFWTerminal* Subject,EFWOrder Action,int32 Value,FWItem Item,AFWTerminal* Destination,const FString& Name);
+    void ReportDispatch(AFWTerminal* Subject,EFWOrder Action,bool bSuccess);
+    void ReportOrder(EFWOrder Action,bool bSuccess);
+    void DirtyPanel();
     friend class SFWPanel;
     friend struct FFWTest;
     UPROPERTY() EFWModel Type=EFWModel::SolidPacker;

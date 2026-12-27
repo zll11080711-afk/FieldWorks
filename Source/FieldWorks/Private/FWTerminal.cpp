@@ -26,6 +26,8 @@ void FWSet(UObject* Obj,const TCHAR* Name,Value V)
 }
 AFWTerminal::AFWTerminal()
 {
+    // The route picker needs remote receivers even outside their visual range.
+    bAlwaysRelevant=true;
     if(!GetRootComponent()) SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Plant")));
     Chassis=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Frame"));
     Chassis->SetupAttachment(GetRootComponent());
@@ -180,10 +182,17 @@ void AFWTerminal::BeginPlay()
         else ApplyPowerMode();
     }
     if(GetPowerInfo() && Cable->GetPowerInfo()!=GetPowerInfo())Cable->SetPowerInfo(GetPowerInfo());
-    if(!HasAuthority())return;
+    if(!HasAuthority()){
+        // Geometry and audio belong to the local world on both sides.
+        // Factory_Tick, transfers and scheduling still require authority.
+        bReady=true;
+        if(auto* Net=GetWorld()->GetSubsystem<UFWNetwork>())Net->Join(this);
+        return;
+    }
     if(InterfaceBin->GetSizeLinear()<1)InterfaceBin->Resize(1);
     if(auto* Net=GetWorld()->GetSubsystem<UFWNetwork>())Net->Join(this);
     FScopeLock Guard(&Lock);bReady=true;
+    PublishView(true);
 }
 void AFWTerminal::EndPlay(const EEndPlayReason::Type Reason)
 {
@@ -194,7 +203,7 @@ void AFWTerminal::EndPlay(const EEndPlayReason::Type Reason)
     Super::EndPlay(Reason);
 }
 bool AFWTerminal::CanProduce_Implementation()const{return true;}
-bool AFWTerminal::Running()const{return bReady && !GetIsDismantled() && HasPower() && !IsProductionPaused();}
+bool AFWTerminal::Running()const{return !GetIsDismantled() && (HasAuthority()?(bReady && HasPower() && !IsProductionPaused()):View.bRunning);}
 void AFWTerminal::Prime()
 {
     if(Type!=EFWModel::FluidReceiver)return;
@@ -239,5 +248,5 @@ FText AFWTerminal::GetLookAtDecription_Implementation(AFGCharacterPlayer*,const 
 }
 void AFWTerminal::OnUse_Implementation(AFGCharacterPlayer* Player,const FUseState&)
 {
-    if(Player && Player->IsLocallyControlled() && HasAuthority())OpenPanel(Player);
+    if(Player && Player->IsLocallyControlled() && !GetIsDismantled())OpenPanel(Player);
 }

@@ -114,6 +114,10 @@
             Put(Batch[I],Path,Active?White:Muted);
             Put(Percent[I],M?FString::Printf(TEXT("%d%%"),FMath::RoundToInt(100.*Voltage)):Flying?FWT("在途","Flying"):TEXT("0%"),Active?Aqua:Muted);
         }
+        EjectionReadings(T);
+    }
+    void EjectionReadings(AFWTerminal* T)
+    {
         if(Record[0])
         {
             const FFWManifest* NextShot=nullptr;
@@ -176,6 +180,7 @@
     FLinearColor PrevBadge=FLinearColor::Transparent;
     void Refresh()
     {
+        if(bMap){RefreshMap();return;}
         auto* T=Station.Get();if(!T || !Grid || !Pilot.IsValid())return;
         FScopeLock Guard(&T->Lock);
         RouteCache.Reset();FillGrid(T);

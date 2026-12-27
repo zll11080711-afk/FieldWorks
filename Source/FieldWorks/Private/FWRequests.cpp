@@ -142,6 +142,7 @@ void AFWTerminal::Meter(bool bPipe,bool bEjected)
 int32 AFWTerminal::MinuteCubes(bool bPipe,bool bEjected)const
 {
     FScopeLock Guard(&Lock);
+    if(!HasAuthority())return View.Rate[(bPipe?1:0)+(bEjected?2:0)];
     int32 Count=0;
     for(const auto& E:Minute)if(E.bFluid==bPipe && E.bEjected==bEjected && RateClock-E.Time<60.)++Count;
     return Count;

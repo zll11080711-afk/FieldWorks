@@ -1,8 +1,10 @@
-# 运行资源路径 / Runtime asset paths
+# 资源路径 / Asset paths
 
-以下是开发时使用的资源相对路径，供阅读代码时对照。这里只列出名称，不包含这些文件。模型、材质、贴图和声音不在本仓库的 MIT 许可范围内。
+这些路径以插件根目录为起点，供对照代码中的资源引用。发行包中的资源可能已打入归档。仓库只列文件名，相关素材不在 MIT 授权范围内。
 
-These paths are relative to the plugin root. They identify assets used by the original project so you can trace references in the code. This repository contains no copies of these assets and grants no rights to them.
+Paths are relative to the plugin root. Distributed builds can store these files inside cooked archives. Only names are listed here. The MIT license does not cover the assets.
+
+## Content
 
 - `Content/Models/M_FWCorona.uasset`
 - `Content/Models/M_FWField.uasset`
@@ -76,6 +78,9 @@ These paths are relative to the plugin root. They identify assets used by the or
 - `Content/Models/T_IconPS.uasset`
 - `Content/Models/T_IconRF.uasset`
 - `Content/Models/T_IconRS.uasset`
+
+## Resources
+
 - `Resources/Audio/bank.s16le`
 - `Resources/Audio/brake.s16le`
 - `Resources/Audio/impulse.s16le`

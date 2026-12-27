@@ -163,7 +163,7 @@ FWItem AFWTerminal::Output(FWItem Filter,int32& Index)const
 bool AFWTerminal::Factory_PeekOutput_Implementation(const UFGFactoryConnectionComponent* Port,TArray<FInventoryItem>& Items,FWItem Filter)const
 {
     FScopeLock Guard(&Lock);
-    if(!Running() || !Outlets.Contains(Port))return false;
+    if(!HasAuthority() || !Running() || !Outlets.Contains(Port))return false;
     int32 Index;
     if(FWItem K=Output(Filter,Index)){Items.Emplace(K);return true;}
     return false;
@@ -171,7 +171,7 @@ bool AFWTerminal::Factory_PeekOutput_Implementation(const UFGFactoryConnectionCo
 bool AFWTerminal::Factory_GrabOutput_Implementation(UFGFactoryConnectionComponent* Port,FInventoryItem& Item,float& Offset,FWItem Filter)
 {
     FScopeLock Guard(&Lock);
-    if(!Running() || !Outlets.Contains(Port))return false;
+    if(!HasAuthority() || !Running() || !Outlets.Contains(Port))return false;
     int32 Index;
     const FWItem K=Output(Filter,Index);if(!K)return false;
     Item=FInventoryItem(K);Offset=0.f;
@@ -182,7 +182,7 @@ bool AFWTerminal::Factory_GrabOutput_Implementation(UFGFactoryConnectionComponen
 void AFWTerminal::Factory_Tick(float Dt)
 {
     Super::Factory_Tick(Dt);
-    if(!Running())return;
+    if(!HasAuthority() || !Running())return;
     if(Inlet)Feed();
     FScopeLock Guard(&Lock);
     for(int32 J=0;J<Pipes.Num();++J)
@@ -223,6 +223,7 @@ bool AFWTerminal::Compatible(FWItem What)const
 }
 bool AFWTerminal::SwitchFilter(FWItem What)
 {
+    if(!HasAuthority())return false;
     FScopeLock Guard(&Lock);
     if(Filters.RemoveSingle(What)>0)
     {
